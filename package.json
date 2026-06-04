@@ -1,5 +1,6 @@
 {
   "name": "ibs-70v-calculator-mcp",
+  "mcpName": "io.github.austhen-xcene/ibs-70v-calculator-mcp",
   "version": "1.0.0",
   "description": "MCP server for 70V line audio system calculations — sizing, amplifier recommendation, cable loss. By IBS Áudio.",
   "type": "module",
@@ -23,7 +24,10 @@
     "abnt",
     "nbr-10152",
     "sonorizacao",
-    "ambiental"
+    "ambiental",
+    "calculator",
+    "sizing",
+    "claude"
   ],
   "author": "IBS Áudio <contato@ibsaudio.com.br> (https://ibsaudio.com.br)",
   "license": "MIT",
