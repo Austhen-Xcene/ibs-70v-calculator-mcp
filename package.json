@@ -1,0 +1,49 @@
+{
+  "name": "ibs-70v-calculator-mcp",
+  "version": "1.0.0",
+  "description": "MCP server for 70V line audio system calculations — sizing, amplifier recommendation, cable loss. By IBS Áudio.",
+  "type": "module",
+  "main": "src/index.js",
+  "bin": {
+    "ibs-70v-calculator-mcp": "src/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/**/*.test.js"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "audio",
+    "70v",
+    "100v",
+    "constant-voltage",
+    "commercial-audio",
+    "ibs-audio",
+    "abnt",
+    "nbr-10152",
+    "sonorizacao",
+    "ambiental"
+  ],
+  "author": "IBS Áudio <contato@ibsaudio.com.br> (https://ibsaudio.com.br)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Austhen-Xcene/ibs-70v-calculator-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Austhen-Xcene/ibs-70v-calculator-mcp/issues"
+  },
+  "homepage": "https://github.com/Austhen-Xcene/ibs-70v-calculator-mcp#readme",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0"
+  },
+  "files": [
+    "src/",
+    "README.md",
+    "LICENSE"
+  ]
+}
