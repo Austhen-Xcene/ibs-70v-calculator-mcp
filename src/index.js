@@ -36,7 +36,7 @@ import {
 const server = new Server(
   {
     name: "ibs-70v-calculator-mcp",
-    version: "1.1.0",
+    version: "2.0.0",
   },
   {
     capabilities: {
@@ -53,7 +53,7 @@ const TOOLS = [
   {
     name: "calculate_70v_system",
     description:
-      "Calcula um sistema de sonorização 70V para sonorização ambiental (background music, paging, voice evacuation). " +
+      "Calcula um sistema de sonorização 70V para som ambiente (não calcula margem específica de paging ou emergência). " +
       "Retorna a soma dos taps, a potência mínima do amplificador (folga padrão de som ambiente de 20%: soma dos taps × 1,2), densidade W/m², número recomendado de zonas, " +
       "potência por alto-falante (tap), e nível sonoro estimado (SPL) com referência a ABNT NBR 10152:2017. " +
       "Use para dimensionar restaurantes, lojas, academias, escritórios, hospitais, escolas, igrejas.",
@@ -106,28 +106,41 @@ const TOOLS = [
   {
     name: "recommend_amplifier",
     description:
-      "Recomenda um amplificador 70V da linha IBS Áudio com base na potência total do sistema. " +
-      "Informe a soma dos taps: a ferramenta aplica a folga padrão de som ambiente de 20% (potência mínima = soma dos taps × 1,2) e retorna " +
-      "modelo sugerido (PWM250, PWM500, PWM1250, etc), justificativa e alternativas (single vs paralelo). " +
+      "Calcula quantos amplificadores de linha 70V IBS PA-2150 (2 canais × 150 W RMS, 300 W total) o sistema precisa. " +
+      "Informe as zonas (quantidade de caixas e tap de cada uma). Aplica 20% de folga de som ambiente, limita cada canal a 150 W " +
+      "já com a folga (125 W de taps), não divide caixa entre canais e dá canais próprios a cada zona. " +
       "Use após calculate_70v_system.",
     inputSchema: {
       type: "object",
       properties: {
-        total_wattage: {
-          type: "number",
+        zones: {
+          type: "array",
+          minItems: 1,
           description:
-            "Soma dos taps de todos os alto-falantes em watts, SEM folga (a ferramenta aplica os 20%).",
-          minimum: 1,
-          maximum: 100000,
+            "Zonas do sistema (um item por zona com volume independente; sistema de zona única = um item).",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string", description: "Nome da zona. Opcional." },
+              num_speakers: { type: "integer", minimum: 1, maximum: 1000, description: "Caixas na zona." },
+              tap_watts: {
+                type: "number",
+                minimum: 0.25,
+                maximum: 125,
+                description: "Tap por caixa em W (sem folga; a ferramenta aplica os 20%).",
+              },
+            },
+            required: ["num_speakers", "tap_watts"],
+          },
         },
         prefer_redundancy: {
           type: "boolean",
           description:
-            "Se true, divide carga em 2 amplificadores menores (redundância A+B). Útil para hospitais, evacuação. Default false.",
+            "Se true, calcula também a redundância A+B (caixas de cada zona divididas entre amplificadores separados). Default false.",
           default: false,
         },
       },
-      required: ["total_wattage"],
+      required: ["zones"],
     },
   },
   {
@@ -189,7 +202,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
       case "recommend_amplifier":
         result = recommendAmplifier(
-          Number(args.total_wattage),
+          Array.isArray(args.zones)
+            ? args.zones.map((z) => ({
+                name: z?.name,
+                num_speakers: Number(z?.num_speakers),
+                tap_watts: Number(z?.tap_watts),
+              }))
+            : args.zones,
           Boolean(args.prefer_redundancy)
         );
         break;

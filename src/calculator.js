@@ -46,21 +46,19 @@ const SPL_TARGETS = {
 };
 
 /**
- * Catálogo IBS Áudio — amplificadores 70V.
- * Valores nominais do catálogo oficial 2024.
+ * Amplificador de linha 70V da IBS Áudio, conforme o manual do PA-2150:
+ * estéreo, 2 canais × 150 W RMS (300 W total), saída 70V em cada canal.
  */
-const IBS_AMPLIFIERS = [
-  { model: "PWM120",  power_w: 120,  channels: 1, zones: 1, notes: "Compacto, salas pequenas, BGM" },
-  { model: "PWM250",  power_w: 250,  channels: 1, zones: 1, notes: "Lojas médias, restaurantes pequenos" },
-  { model: "PWM500",  power_w: 500,  channels: 1, zones: 1, notes: "Restaurantes, academias pequenas" },
-  { model: "PWM1250", power_w: 1250, channels: 1, zones: 1, notes: "Áreas grandes, supermercados, indústrias" },
-  { model: "PWM2500", power_w: 2500, channels: 1, zones: 1, notes: "Grandes instalações, shopping anchor" },
-  { model: "PWM4x250", power_w: 1000, channels: 4, zones: 4, notes: "Multi-zona — restaurante c/ salões + bar + banheiro" },
-  { model: "PWM4x500", power_w: 2000, channels: 4, zones: 4, notes: "Multi-zona grande — hotel, mall multi-loja" },
-];
+const AMPLIFIER = {
+  model: "PA-2150",
+  channels: 2,
+  power_per_channel_w: 150,
+  total_power_w: 300,
+  url: "https://www.ibsaudio.com.br/pa-2150",
+};
 
 const HEADROOM = 0.20;       // folga padrão de som ambiente: potência mínima = soma dos taps × 1,2
-const MAX_LOAD_RATIO = 1 / (1 + HEADROOM); // carga máxima equivalente (~83,3% do nominal)
+const MAX_TAPS_PER_CHANNEL = AMPLIFIER.power_per_channel_w / (1 + HEADROOM); // 125 W de taps
 const LINE_VOLTAGE = 70.7;   // 70V RMS nominal (peak 100V)
 
 // ----------------------------------------------------------------------------
@@ -162,8 +160,8 @@ export function calculate70vSystem(area_m2, num_speakers, tap_watts, environment
         }
       : null,
     next_step:
-      `Use recommend_amplifier(total_wattage=${round(total_speaker_load_w, 2)}) para escolher o amplificador IBS. ` +
-      `Passe a soma dos taps: a folga de ${HEADROOM * 100}% é aplicada por ele.`,
+      `Use recommend_amplifier(zones=[{ num_speakers: ${num_speakers}, tap_watts: ${tap_watts} }]) para saber quantos ` +
+      `${AMPLIFIER.model} são necessários. Se o sistema tiver zonas com volume independente, informe um item por zona.`,
   };
 
   return result;
@@ -173,90 +171,118 @@ export function calculate70vSystem(area_m2, num_speakers, tap_watts, environment
 // Tool 2 — recommend_amplifier
 // ----------------------------------------------------------------------------
 
-export function recommendAmplifier(total_wattage, prefer_redundancy = false) {
-  if (!Number.isFinite(total_wattage) || total_wattage <= 0) {
-    throw new Error("total_wattage must be > 0");
+export function recommendAmplifier(zones, prefer_redundancy = false) {
+  if (!Array.isArray(zones) || zones.length === 0) {
+    throw new Error(
+      "zones must be a non-empty array of { num_speakers, tap_watts } " +
+      "(since 2.0.0 total_wattage is no longer accepted: speakers cannot be split between channels)"
+    );
   }
 
-  const required_amp_power = withHeadroom(total_wattage);
+  const plan = zones.map((zone, i) => planZone(zone, i));
+  const base = sizeAmplifiers(plan.map((z) => z.num_speakers), plan);
 
-  // Find smallest IBS amp with nominal power >= load + headroom
-  const fits = IBS_AMPLIFIERS
-    .filter((a) => a.power_w >= required_amp_power)
-    .sort((a, b) => a.power_w - b.power_w);
-
-  const primary = fits[0] || null;
-
-  // Alternatives
-  const alternatives = [];
-
-  if (primary) {
-    alternatives.push({
-      configuration: "single",
-      model: primary.model,
-      total_power_w: primary.power_w,
-      utilization_pct: round((total_wattage / primary.power_w) * 100, 1),
-      channels: primary.channels,
-      zones: primary.zones,
-      notes: primary.notes,
-    });
-  }
-
-  // Redundancy / paralelo: 2× amp menor cobrindo metade cada
-  if (prefer_redundancy || total_wattage > 500) {
-    const half_load = total_wattage / 2;
-    const required_half = withHeadroom(half_load);
-    const half_fits = IBS_AMPLIFIERS
-      .filter((a) => a.power_w >= required_half && a.channels === 1)
-      .sort((a, b) => a.power_w - b.power_w);
-    if (half_fits[0]) {
-      alternatives.push({
-        configuration: "redundancy_2x",
-        model: `2× ${half_fits[0].model}`,
-        total_power_w: half_fits[0].power_w * 2,
-        per_amp_load_w: round(half_load, 2),
-        utilization_pct_per_amp: round((half_load / half_fits[0].power_w) * 100, 1),
-        notes: `Redundância A+B. Falha de um amplificador = -3 dB (perda parcial, não total).`,
-      });
-    }
-  }
-
-  // Multi-zona se carga grande e usuário não pediu redundância
-  const multi = IBS_AMPLIFIERS.find((a) => a.channels >= 4 && a.power_w >= required_amp_power);
-  if (multi && !alternatives.some((alt) => alt.model === multi.model)) {
-    alternatives.push({
-      configuration: "multi_zone",
-      model: multi.model,
-      total_power_w: multi.power_w,
-      channels: multi.channels,
-      power_per_zone_w: round(multi.power_w / multi.channels, 1),
-      notes: multi.notes,
-    });
-  }
-
-  if (!primary && alternatives.length === 0) {
-    return {
-      inputs: { total_wattage: round(total_wattage, 2), prefer_redundancy },
-      error: `Carga ${round(total_wattage, 2)} W excede o maior amplificador IBS single (PWM2500 = 2500 W). ` +
-             `Considere dividir em múltiplos amplificadores ou usar configuração multi-rack. ` +
-             `Contate IBS: contato@ibsaudio.com.br`,
-    };
-  }
+  const num_speakers = plan.reduce((sum, z) => sum + z.num_speakers, 0);
+  const total_load_w = plan.reduce((sum, z) => sum + z.num_speakers * z.tap_watts, 0);
+  const total_power_w = base.units * AMPLIFIER.total_power_w;
 
   return {
     inputs: {
-      total_wattage: round(total_wattage, 2),
+      zones: plan.map(({ name, num_speakers: n, tap_watts }) => ({ name, num_speakers: n, tap_watts })),
       prefer_redundancy,
     },
     rule: {
       headroom_pct: HEADROOM * 100,
-      max_load_ratio: round(MAX_LOAD_RATIO, 3),
-      required_amp_nominal_w: round(required_amp_power, 2),
-      reasoning: "Folga padrão de som ambiente: potência mínima do amplificador = soma dos taps × 1,2 (20% de folga).",
+      max_load_per_channel_w: AMPLIFIER.power_per_channel_w,
+      max_taps_per_channel_w: MAX_TAPS_PER_CHANNEL,
+      reasoning:
+        "Carga de cada canal (soma dos taps × 1,2, 20% de folga) não passa de 150 W. " +
+        "Uma caixa não se divide entre canais e cada zona ocupa canais próprios.",
     },
-    recommendation: alternatives[0],
-    alternatives: alternatives.slice(1),
-    catalog_url: "https://ibsaudio.com.br/categorias.html",
+    totals: {
+      num_speakers,
+      total_speaker_load_w: round(total_load_w, 2),
+      total_with_headroom_w: round(withHeadroom(total_load_w), 2),
+    },
+    recommendation: {
+      model: AMPLIFIER.model,
+      units: base.units,
+      channels_used: base.channels_used,
+      channels_available: base.units * AMPLIFIER.channels,
+      channels_per_unit: AMPLIFIER.channels,
+      power_per_channel_w: AMPLIFIER.power_per_channel_w,
+      total_power_w,
+      utilization_pct: round((total_load_w / total_power_w) * 100, 1),
+    },
+    zones: plan,
+    redundancy: prefer_redundancy ? planRedundancy(plan) : null,
+    product_url: AMPLIFIER.url,
+  };
+}
+
+/** Canais que uma zona ocupa: caixas inteiras, no máximo 150 W (com folga) por canal. */
+function planZone(zone, index) {
+  const label = `zones[${index}]`;
+  const num_speakers = zone?.num_speakers;
+  const tap_watts = zone?.tap_watts;
+  if (!Number.isInteger(num_speakers) || num_speakers <= 0) {
+    throw new Error(`${label}.num_speakers must be integer > 0`);
+  }
+  if (!Number.isFinite(tap_watts) || tap_watts <= 0) {
+    throw new Error(`${label}.tap_watts must be > 0`);
+  }
+  const max_speakers_per_channel = Math.floor(
+    AMPLIFIER.power_per_channel_w / (tap_watts * (1 + HEADROOM)) + 1e-9
+  );
+  if (max_speakers_per_channel < 1) {
+    throw new Error(
+      `${label}.tap_watts = ${tap_watts} W não cabe em um canal do ${AMPLIFIER.model} ` +
+      `(máximo ${MAX_TAPS_PER_CHANNEL} W de taps por canal, com 20% de folga)`
+    );
+  }
+  return {
+    name: zone.name ? String(zone.name) : `Zona ${index + 1}`,
+    num_speakers,
+    tap_watts,
+    max_speakers_per_channel,
+    channels: Math.ceil(num_speakers / max_speakers_per_channel),
+  };
+}
+
+/** Canais e unidades para uma quantidade de caixas por zona (zona sem caixas não ocupa canal). */
+function sizeAmplifiers(speakers_by_zone, plan) {
+  const channels_used = speakers_by_zone.reduce(
+    (sum, n, i) => sum + Math.ceil(n / plan[i].max_speakers_per_channel),
+    0
+  );
+  return { channels_used, units: Math.ceil(channels_used / AMPLIFIER.channels) };
+}
+
+/** Redundância A+B: as caixas de cada zona são divididas entre dois grupos de amplificadores. */
+function planRedundancy(plan) {
+  const group_a = plan.map((z) => Math.ceil(z.num_speakers / 2));
+  const group_b = plan.map((z) => Math.floor(z.num_speakers / 2));
+  const a = sizeAmplifiers(group_a, plan);
+  const b = sizeAmplifiers(group_b, plan);
+  const uncovered = plan.filter((z) => z.num_speakers < 2).map((z) => z.name);
+
+  if (b.units === 0) {
+    return {
+      possible: false,
+      notes: "Redundância A+B exige ao menos uma zona com 2 caixas ou mais.",
+    };
+  }
+
+  return {
+    possible: true,
+    model: AMPLIFIER.model,
+    units: a.units + b.units,
+    group_a: { speakers_by_zone: group_a, channels_used: a.channels_used, units: a.units },
+    group_b: { speakers_by_zone: group_b, channels_used: b.channels_used, units: b.units },
+    zones_without_redundancy: uncovered,
+    notes:
+      "Intercale no ambiente as caixas dos grupos A e B, em linhas e amplificadores separados. " +
+      "Na falha de um amplificador, o outro grupo continua tocando. Não é reserva automática (standby).",
   };
 }
 

@@ -17,7 +17,7 @@ Exposes three tools to any MCP-compatible client (Claude Desktop, Cursor, Cline,
 | Tool | Purpose |
 | --- | --- |
 | `calculate_70v_system` | Sizes a distributed audio system: total wattage, zones, SPL estimate, headroom, ABNT NBR 10152 compliance |
-| `recommend_amplifier` | Suggests the right IBS amplifier (PWM series) for the calculated load, including redundancy and multi-zone options |
+| `recommend_amplifier` | Counts how many IBS PA-2150 70V amplifiers (2 × 150 W) the zones need, with optional A+B redundancy |
 | `calculate_cable_loss` | Computes power loss in dB / %, voltage drop, and recommends a larger AWG if loss exceeds 0.5 dB |
 
 All calculations follow:
@@ -25,7 +25,9 @@ All calculations follow:
 - **ABNT NBR 10152:2017** — Brazilian acoustic comfort standard
 - AWG copper resistance @ 20°C (NIST / IEC 60228)
 
-**Default headroom (background music):** 20% — minimum amplifier power = sum of speaker taps × 1.2. This tool has no separate paging/emergency margin.
+**Default headroom (background music):** 20% — each amplifier channel carries at most 150 W including headroom (sum of taps × 1.2, i.e. 125 W of taps). A speaker is never split between channels and each zone gets its own channels. This tool has no separate paging/emergency margin.
+
+> **Breaking change in 2.0.0:** `recommend_amplifier` takes `zones` instead of `total_wattage`, and its output now reports PA-2150 unit counts.
 
 ---
 
@@ -107,8 +109,8 @@ calculate_70v_system({
 // → 48 W de carga, 57,6 W de potência mínima (folga 20%), 1 zona, SPL ~90,8 dB @ ouvinte
 // → NBR 10152: acima do recomendado (paging 75 dB): dá para reduzir o tap
 
-recommend_amplifier({ total_wattage: 48 })   // soma dos taps, sem folga
-// → PWM120 (utilização 40%)
+recommend_amplifier({ zones: [{ num_speakers: 8, tap_watts: 6 }] })
+// → 1× PA-2150, 1 canal usado (até 20 caixas de 6 W por canal), utilização 16%
 ```
 
 ---
@@ -127,18 +129,18 @@ calculate_70v_system({
 // → 120 W de carga, 144 W de potência mínima (folga 20%), 2 zonas recomendadas
 // → SPL ~91,8 dB (acima do recomendado para academia)
 
-recommend_amplifier({ total_wattage: 120 })
-// → PWM250 (utilização 48%)
+recommend_amplifier({ zones: [{ num_speakers: 12, tap_watts: 10 }] })
+// → 1× PA-2150, 1 canal usado (12 × 10 W × 1,2 = 144 W ≤ 150 W), utilização 40%
 
 calculate_cable_loss({ distance_m: 80, gauge: "16", wattage: 120 })
-// → Perda 0.21 dB (~5%) — OK, dentro do aceitável
+// → Perda 0.21 dB (4.8%) — OK, dentro do aceitável
 ```
 
 ---
 
-### Example 3 — Supermercado 1.500 m² (paging + redundância)
+### Example 3 — Supermercado 1.500 m² (redundância A+B)
 
-> "Supermercado de 1.500 m² com 60 alto-falantes a 15 W cada. Precisa redundância A/B para paging crítico. Linha mais longa: 250 m em cabo 14 AWG."
+> "Supermercado de 1.500 m² com 60 alto-falantes a 15 W cada. Quero som ambiente com redundância A/B. Linha mais longa: 250 m em cabo 14 AWG."
 
 ```jsonc
 calculate_70v_system({
@@ -150,29 +152,24 @@ calculate_70v_system({
 // → 900 W de carga, 1080 W de potência mínima (folga 20%), 10 zonas
 // → SPL ~91,8 dB (acima do recomendado para supermercado)
 
-recommend_amplifier({ total_wattage: 900, prefer_redundancy: true })
-// → Recomendação: PWM1250 (single)
-// → Alternativa redundância: 2× PWM1250 (carga 450 W cada, falha = -3 dB)
+recommend_amplifier({ zones: [{ num_speakers: 60, tap_watts: 15 }], prefer_redundancy: true })
+// → 4× PA-2150, 8 canais (8 caixas de 15 W por canal), utilização 75%
+// → Redundância A+B: grupos de 30 caixas, 2× PA-2150 em cada (4 no total)
 
-calculate_cable_loss({ distance_m: 250, gauge: "14", wattage: 900 })
-// → Perda 2.42 dB (~43%): crítico — dividir a carga em mais linhas
+// cabo: calcule por linha (por canal). Canal cheio = 8 × 15 W = 120 W
+calculate_cable_loss({ distance_m: 250, gauge: "14", wattage: 120 })
+// → Perda 0.41 dB (9%) — OK, dentro do aceitável (<0.5 dB)
 ```
 
 ---
 
-## Reference — IBS Áudio amplifier catalog
+## Reference — IBS Áudio 70V amplifier
 
-| Model | Power | Channels | Typical use |
-| --- | --- | --- | --- |
-| PWM120 | 120 W | 1 | Salas pequenas, BGM |
-| PWM250 | 250 W | 1 | Lojas, restaurantes pequenos |
-| PWM500 | 500 W | 1 | Restaurantes médios, academias |
-| PWM1250 | 1250 W | 1 | Supermercados, indústrias |
-| PWM2500 | 2500 W | 1 | Grandes instalações, mall anchor |
-| PWM4x250 | 4×250 W | 4 | Multi-zona médio porte |
-| PWM4x500 | 4×500 W | 4 | Multi-zona grande |
+| Model | Type | Channels | Power per channel | Total | Output |
+| --- | --- | --- | --- | --- | --- |
+| PA-2150 | Stereo, class AB | 2 | 150 W RMS | 300 W RMS | 70V line on each channel |
 
-Full datasheets: [ibsaudio.com.br/categorias.html](https://ibsaudio.com.br/categorias.html)
+Product page: [ibsaudio.com.br/pa-2150](https://www.ibsaudio.com.br/pa-2150)
 
 ---
 
@@ -207,8 +204,8 @@ Full datasheets: [ibsaudio.com.br/categorias.html](https://ibsaudio.com.br/categ
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `total_wattage` | number | yes | Soma dos taps em W, sem folga (a ferramenta aplica 20%) |
-| `prefer_redundancy` | boolean | no | Sugerir configuração A+B |
+| `zones` | array | yes | Um item por zona: `{ num_speakers, tap_watts, name? }`. Tap sem folga, até 125 W |
+| `prefer_redundancy` | boolean | no | Calcular também a redundância A+B |
 
 ### `calculate_cable_loss`
 
@@ -236,7 +233,7 @@ Zero runtime dependencies beyond `@modelcontextprotocol/sdk`.
 
 ## Contributing
 
-Pull requests welcome — particularly for additional amplifier models, more environment presets from international standards (ANSI S12.2, ISO 7240), or improvements to SPL calculation (room acoustics, RT60).
+Pull requests welcome — particularly for more environment presets from international standards (ANSI S12.2, ISO 7240), or improvements to SPL calculation (room acoustics, RT60).
 
 ```bash
 git clone https://github.com/Austhen-Xcene/ibs-70v-calculator-mcp.git

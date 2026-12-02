@@ -11,7 +11,7 @@ test("calculate_70v_system — restaurante 100m² / 8 falantes / 6W", () => {
   assert.equal(r.system.total_speaker_load_w, 48);
   assert.equal(r.system.total_with_headroom_w, 57.6);
   assert.equal(r.system.headroom_pct, 20);
-  assert.match(r.next_step, /total_wattage=48\)/);
+  assert.match(r.next_step, /zones=\[\{ num_speakers: 8, tap_watts: 6 \}\]/);
   assert.equal(r.inputs.environment_type, "restaurante");
   assert.ok(r.abnt_nbr_10152, "should include NBR 10152 data");
   assert.equal(r.abnt_nbr_10152.nc_dba_max, 50);
@@ -30,41 +30,66 @@ test("calculate_70v_system — rejeita inputs inválidos", () => {
   assert.throws(() => calculate70vSystem(100, 8, 0), /tap_watts/);
 });
 
-test("recommend_amplifier — 60W → PWM120", () => {
-  const r = recommendAmplifier(60);
-  assert.equal(r.recommendation.model, "PWM120");
-  assert.equal(r.recommendation.utilization_pct, 50);
+const zona = (num_speakers, tap_watts) => ({ num_speakers, tap_watts });
+
+test("recommend_amplifier — só PA-2150: 8 × 6 W = 1 unidade, 1 canal", () => {
+  const r = recommendAmplifier([zona(8, 6)]);
+  assert.equal(r.recommendation.model, "PA-2150");
+  assert.equal(r.recommendation.units, 1);
+  assert.equal(r.recommendation.channels_used, 1);
+  assert.equal(r.recommendation.total_power_w, 300);
+  assert.equal(r.recommendation.utilization_pct, 16);
+  assert.equal(r.redundancy, null);
+  assert.doesNotMatch(JSON.stringify(r), /PWM|LM ?\d/);
 });
 
-test("recommend_amplifier — folga de 20%: potência mínima = soma dos taps × 1,2", () => {
-  const limite = recommendAmplifier(100); // 100 × 1,2 = 120 W: ainda cabe no PWM120
-  assert.equal(limite.rule.headroom_pct, 20);
-  assert.equal(limite.rule.required_amp_nominal_w, 120);
-  assert.equal(limite.recommendation.model, "PWM120");
-  assert.equal(recommendAmplifier(101).recommendation.model, "PWM250");
+test("recommend_amplifier — limite do canal: 12 caixas de 10 W por canal, 24 por unidade", () => {
+  assert.equal(recommendAmplifier([zona(12, 10)]).recommendation.channels_used, 1);
+  assert.equal(recommendAmplifier([zona(13, 10)]).recommendation.channels_used, 2);
+  assert.equal(recommendAmplifier([zona(24, 10)]).recommendation.units, 1);
+  assert.equal(recommendAmplifier([zona(25, 10)]).recommendation.units, 2);
+  assert.equal(recommendAmplifier([zona(1, 125)]).recommendation.units, 1);
 });
 
-test("recommend_amplifier — 200W → PWM250", () => {
-  const r = recommendAmplifier(200);
-  assert.equal(r.recommendation.model, "PWM250");
+test("recommend_amplifier — caixa não se divide entre canais", () => {
+  // 6 × 40 W = 240 W (288 W com folga) caberia em 300 W, mas só cabem 3 caixas por canal
+  assert.equal(recommendAmplifier([zona(6, 40)]).recommendation.units, 1);
+  // 4 × 60 W = 288 W com folga, porém 2 caixas (144 W) por canal; a 5ª exige outro canal
+  assert.equal(recommendAmplifier([zona(5, 60)]).recommendation.units, 2);
+  // 3 × 70 W: 252 W com folga, mas uma só caixa por canal
+  assert.equal(recommendAmplifier([zona(3, 70)]).recommendation.channels_used, 3);
 });
 
-test("recommend_amplifier — 1000W com redundancy → PWM1250 + 2× alternativa", () => {
-  const r = recommendAmplifier(1000, true);
-  assert.equal(r.recommendation.model, "PWM1250");
-  const redundancy = r.alternatives.find((a) => a.configuration === "redundancy_2x");
-  assert.ok(redundancy, "should suggest 2× redundancy");
+test("recommend_amplifier — cada zona ocupa canais próprios", () => {
+  const r = recommendAmplifier([zona(2, 5), zona(2, 5), zona(2, 5)]);
+  assert.equal(r.recommendation.channels_used, 3);
+  assert.equal(r.recommendation.units, 2);
+  assert.equal(r.totals.total_with_headroom_w, 36);
+  assert.equal(r.zones[2].name, "Zona 3");
 });
 
-test("recommend_amplifier — redundância aplica a mesma folga em cada amplificador", () => {
-  const r = recommendAmplifier(400, true); // 200 W por amp × 1,2 = 240 W
-  const redundancy = r.alternatives.find((a) => a.configuration === "redundancy_2x");
-  assert.equal(redundancy.model, "2× PWM250");
+test("recommend_amplifier — 60 × 15 W = 4 unidades; redundância A+B = 2 + 2", () => {
+  const r = recommendAmplifier([zona(60, 15)], true);
+  assert.equal(r.recommendation.units, 4);
+  assert.equal(r.redundancy.units, 4);
+  assert.equal(r.redundancy.group_a.units, 2);
+  assert.equal(r.redundancy.group_b.units, 2);
 });
 
-test("recommend_amplifier — excede catálogo retorna erro", () => {
-  const r = recommendAmplifier(5000);
-  assert.ok(r.error, "should return error for oversized load");
+test("recommend_amplifier — redundância exige segunda unidade e avisa zona de 1 caixa", () => {
+  const r = recommendAmplifier([zona(8, 6), zona(1, 10)], true);
+  assert.equal(r.recommendation.units, 1);
+  assert.equal(r.redundancy.units, 2);
+  assert.deepEqual(r.redundancy.zones_without_redundancy, ["Zona 2"]);
+  assert.equal(recommendAmplifier([zona(1, 10)], true).redundancy.possible, false);
+});
+
+test("recommend_amplifier — rejeita entradas inválidas e o contrato antigo", () => {
+  assert.throws(() => recommendAmplifier(60), /total_wattage is no longer accepted/);
+  assert.throws(() => recommendAmplifier([]), /zones/);
+  assert.throws(() => recommendAmplifier([zona(0, 10)]), /num_speakers/);
+  assert.throws(() => recommendAmplifier([zona(1, 0)]), /tap_watts/);
+  assert.throws(() => recommendAmplifier([zona(1, 126)]), /não cabe em um canal/);
 });
 
 test("calculate_cable_loss — 50m 16AWG 100W = baixa perda", () => {
