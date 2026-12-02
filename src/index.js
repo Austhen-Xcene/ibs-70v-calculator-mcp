@@ -9,7 +9,9 @@
  *
  * Domain logic embedded — no network calls, no external data.
  * References:
- *   - 70V/100V constant-voltage distribution (NEMA / IEC 60268)
+ *   - 70V (70.7 V RMS) constant-voltage distribution (NEMA / IEC 60268)
+ *
+ * IBS PA-2150 e transformadores de linha IBS: somente 70V / 70,7V (não aceitam 100V).
  *   - ABNT NBR 10152:2017 (acoustic comfort, ambient noise levels)
  *   - AWG resistance table (NIST / IEC 60228)
  *
@@ -36,7 +38,7 @@ import {
 const server = new Server(
   {
     name: "ibs-70v-calculator-mcp",
-    version: "2.0.1",
+    version: "2.0.2",
   },
   {
     capabilities: {
@@ -107,6 +109,7 @@ const TOOLS = [
     name: "recommend_amplifier",
     description:
       "Calcula quantos amplificadores de linha 70V IBS PA-2150 (2 canais × 150 W RMS, 300 W total) o sistema precisa. " +
+      "O PA-2150 e os transformadores de linha IBS são somente 70V / 70,7V: não atendem linha de 100V. " +
       "Informe as zonas (quantidade de caixas e tap de cada uma). Aplica 20% de folga de som ambiente, limita cada canal a 150 W " +
       "já com a folga (125 W de taps), não divide caixa entre canais e dá canais próprios a cada zona. " +
       "Use após calculate_70v_system.",
@@ -138,6 +141,11 @@ const TOOLS = [
           description:
             "Se true, calcula também a redundância A+B (caixas de cada zona divididas entre amplificadores separados). Default false.",
           default: false,
+        },
+        line_voltage_v: {
+          type: "number",
+          description:
+            "Tensão da linha. Opcional; somente 70 ou 70.7 (padrão). O PA-2150 não atende linha de 100V: outro valor devolve erro.",
         },
       },
       required: ["zones"],
@@ -209,7 +217,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 tap_watts: Number(z?.tap_watts),
               }))
             : args.zones,
-          Boolean(args.prefer_redundancy)
+          Boolean(args.prefer_redundancy),
+          args.line_voltage_v === undefined ? undefined : Number(args.line_voltage_v)
         );
         break;
 

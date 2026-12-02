@@ -2,7 +2,7 @@
  * 70V line audio system math — pure functions, no I/O.
  *
  * Domain references:
- *   - 70V (USA) / 100V (IEC) constant-voltage distribution
+ *   - 70V (70.7 V RMS) constant-voltage distribution; PA-2150 e trafos IBS não aceitam 100V
  *   - ABNT NBR 10152:2017 — Acoustics: noise levels for acoustic comfort
  *   - AWG resistance @ 20°C (NIST / IEC 60228 copper)
  *   - Folga padrão de som ambiente: 20% (potência mínima = soma dos taps × 1,2)
@@ -60,6 +60,8 @@ const AMPLIFIER = {
 const HEADROOM = 0.20;       // folga padrão de som ambiente: potência mínima = soma dos taps × 1,2
 const MAX_TAPS_PER_CHANNEL = AMPLIFIER.power_per_channel_w / (1 + HEADROOM); // 125 W de taps
 const LINE_VOLTAGE = 70.7;   // 70V RMS nominal (peak 100V)
+const LINE_VOLTAGE_NOTE =
+  `${AMPLIFIER.model} e transformadores de linha IBS: somente 70V / 70,7V. Não usar em linha de 100V.`;
 
 // ----------------------------------------------------------------------------
 // Helpers
@@ -171,7 +173,13 @@ export function calculate70vSystem(area_m2, num_speakers, tap_watts, environment
 // Tool 2 — recommend_amplifier
 // ----------------------------------------------------------------------------
 
-export function recommendAmplifier(zones, prefer_redundancy = false) {
+export function recommendAmplifier(zones, prefer_redundancy = false, line_voltage_v) {
+  if (line_voltage_v !== undefined && line_voltage_v !== 70 && line_voltage_v !== LINE_VOLTAGE) {
+    throw new Error(
+      `line_voltage_v = ${line_voltage_v} V não é atendida: o ${AMPLIFIER.model} e os transformadores de linha IBS ` +
+      "são somente 70V / 70,7V e não aceitam 100V"
+    );
+  }
   if (!Array.isArray(zones) || zones.length === 0) {
     throw new Error(
       "zones must be a non-empty array of { num_speakers, tap_watts } " +
@@ -206,6 +214,7 @@ export function recommendAmplifier(zones, prefer_redundancy = false) {
     },
     recommendation: {
       model: AMPLIFIER.model,
+      line_voltage_note: LINE_VOLTAGE_NOTE,
       units: base.units,
       channels_used: base.channels_used,
       channels_available: base.units * AMPLIFIER.channels,

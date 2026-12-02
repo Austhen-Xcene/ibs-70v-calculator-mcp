@@ -114,3 +114,12 @@ test("calculate_cable_loss — 500m 22AWG 1000W = crítico (sem solução AWG)",
 test("calculate_cable_loss — AWG inválido lança erro", () => {
   assert.throws(() => calculateCableLoss(100, "99", 100), /Unsupported AWG/);
 });
+
+test("recommend_amplifier — PA-2150 é somente 70V: linha de 100V devolve erro claro", () => {
+  assert.throws(() => recommendAmplifier([zona(8, 6)], false, 100), /somente 70V \/ 70,7V e não aceitam 100V/);
+  for (const v of [undefined, 70, 70.7]) {
+    const r = recommendAmplifier([zona(8, 6)], false, v);
+    assert.equal(r.recommendation.units, 1);
+    assert.match(r.recommendation.line_voltage_note, /somente 70V/);
+  }
+});

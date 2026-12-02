@@ -4,7 +4,9 @@
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A518-green.svg)](https://nodejs.org)
 [![MCP](https://img.shields.io/badge/MCP-1.0-blue.svg)](https://modelcontextprotocol.io)
 
-**Model Context Protocol (MCP) server** for designing 70V/100V constant-voltage audio systems — sizing, amplifier recommendation, and cable loss calculation.
+**Model Context Protocol (MCP) server** for designing 70V (70.7 V) constant-voltage audio systems — sizing, amplifier recommendation, and cable loss calculation.
+
+> **70 V only:** the IBS PA-2150 amplifier and IBS line transformers work on 70 V / 70.7 V lines only. They do not accept 100 V lines. All calculations in this package assume 70.7 V.
 
 Built and maintained by **[IBS Áudio](https://ibsaudio.com.br)** — Brazilian manufacturer of commercial audio equipment, founded in 2019. Domain logic embedded; no external API calls; works offline.
 
@@ -21,7 +23,7 @@ Exposes three tools to any MCP-compatible client (Claude Desktop, Cursor, Cline,
 | `calculate_cable_loss` | Computes power loss in dB / %, voltage drop, and recommends a larger AWG if loss exceeds 0.5 dB |
 
 All calculations follow:
-- 70V/100V constant-voltage distribution (NEMA / IEC 60268-5)
+- 70V (70.7 V RMS) constant-voltage distribution (NEMA / IEC 60268-5)
 - **ABNT NBR 10152:2017** — Brazilian acoustic comfort standard
 - AWG copper resistance @ 20°C (NIST / IEC 60228)
 
@@ -167,7 +169,7 @@ calculate_cable_loss({ distance_m: 250, gauge: "14", wattage: 120 })
 
 | Model | Type | Channels | Power per channel | Total | Output |
 | --- | --- | --- | --- | --- | --- |
-| PA-2150 | Stereo, class AB | 2 | 150 W RMS | 300 W RMS | 70V line on each channel |
+| PA-2150 | Stereo, class AB | 2 | 150 W RMS | 300 W RMS | 70V line on each channel (not 100V) |
 
 Product page: [ibsaudio.com.br/pa-2150](https://www.ibsaudio.com.br/pa-2150)
 
@@ -206,6 +208,7 @@ Product page: [ibsaudio.com.br/pa-2150](https://www.ibsaudio.com.br/pa-2150)
 | --- | --- | --- | --- |
 | `zones` | array | yes | Um item por zona: `{ num_speakers, tap_watts, name? }`. Tap sem folga, até 125 W |
 | `prefer_redundancy` | boolean | no | Calcular também a redundância A+B |
+| `line_voltage_v` | number | no | Tensão da linha: somente `70` ou `70.7` (padrão). Outro valor, como `100`, devolve erro |
 
 ### `calculate_cable_loss`
 
