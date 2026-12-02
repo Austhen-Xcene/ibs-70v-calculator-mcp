@@ -36,7 +36,7 @@ import {
 const server = new Server(
   {
     name: "ibs-70v-calculator-mcp",
-    version: "2.0.0",
+    version: "2.0.1",
   },
   {
     capabilities: {
