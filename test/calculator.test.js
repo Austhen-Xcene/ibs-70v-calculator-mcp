@@ -9,7 +9,9 @@ import {
 test("calculate_70v_system — restaurante 100m² / 8 falantes / 6W", () => {
   const r = calculate70vSystem(100, 8, 6, "restaurante");
   assert.equal(r.system.total_speaker_load_w, 48);
-  assert.equal(r.system.total_with_headroom_w, 60);
+  assert.equal(r.system.total_with_headroom_w, 57.6);
+  assert.equal(r.system.headroom_pct, 20);
+  assert.match(r.next_step, /total_wattage=48\)/);
   assert.equal(r.inputs.environment_type, "restaurante");
   assert.ok(r.abnt_nbr_10152, "should include NBR 10152 data");
   assert.equal(r.abnt_nbr_10152.nc_dba_max, 50);
@@ -18,7 +20,7 @@ test("calculate_70v_system — restaurante 100m² / 8 falantes / 6W", () => {
 test("calculate_70v_system — academia 200m² / 12 falantes / 10W", () => {
   const r = calculate70vSystem(200, 12, 10, "academia");
   assert.equal(r.system.total_speaker_load_w, 120);
-  assert.equal(r.system.total_with_headroom_w, 150);
+  assert.equal(r.system.total_with_headroom_w, 144);
   assert.ok(r.system.recommended_zones >= 1);
 });
 
@@ -31,7 +33,15 @@ test("calculate_70v_system — rejeita inputs inválidos", () => {
 test("recommend_amplifier — 60W → PWM120", () => {
   const r = recommendAmplifier(60);
   assert.equal(r.recommendation.model, "PWM120");
-  assert.ok(r.recommendation.utilization_pct < 80);
+  assert.equal(r.recommendation.utilization_pct, 50);
+});
+
+test("recommend_amplifier — folga de 20%: potência mínima = soma dos taps × 1,2", () => {
+  const limite = recommendAmplifier(100); // 100 × 1,2 = 120 W: ainda cabe no PWM120
+  assert.equal(limite.rule.headroom_pct, 20);
+  assert.equal(limite.rule.required_amp_nominal_w, 120);
+  assert.equal(limite.recommendation.model, "PWM120");
+  assert.equal(recommendAmplifier(101).recommendation.model, "PWM250");
 });
 
 test("recommend_amplifier — 200W → PWM250", () => {
@@ -44,6 +54,12 @@ test("recommend_amplifier — 1000W com redundancy → PWM1250 + 2× alternativa
   assert.equal(r.recommendation.model, "PWM1250");
   const redundancy = r.alternatives.find((a) => a.configuration === "redundancy_2x");
   assert.ok(redundancy, "should suggest 2× redundancy");
+});
+
+test("recommend_amplifier — redundância aplica a mesma folga em cada amplificador", () => {
+  const r = recommendAmplifier(400, true); // 200 W por amp × 1,2 = 240 W
+  const redundancy = r.alternatives.find((a) => a.configuration === "redundancy_2x");
+  assert.equal(redundancy.model, "2× PWM250");
 });
 
 test("recommend_amplifier — excede catálogo retorna erro", () => {

@@ -6,7 +6,7 @@
 
 **Model Context Protocol (MCP) server** for designing 70V/100V constant-voltage audio systems — sizing, amplifier recommendation, and cable loss calculation.
 
-Built and maintained by **[IBS Áudio](https://ibsaudio.com.br)** — Brazilian manufacturer of commercial audio equipment since 1979. Domain logic embedded; no external API calls; works offline.
+Built and maintained by **[IBS Áudio](https://ibsaudio.com.br)** — Brazilian manufacturer of commercial audio equipment, founded in 2019. Domain logic embedded; no external API calls; works offline.
 
 ---
 
@@ -24,7 +24,8 @@ All calculations follow:
 - 70V/100V constant-voltage distribution (NEMA / IEC 60268-5)
 - **ABNT NBR 10152:2017** — Brazilian acoustic comfort standard
 - AWG copper resistance @ 20°C (NIST / IEC 60228)
-- NEC Article 760 — 25% headroom rule
+
+**Default headroom (background music):** 20% — minimum amplifier power = sum of speaker taps × 1.2. This tool has no separate paging/emergency margin.
 
 ---
 
@@ -103,11 +104,11 @@ calculate_70v_system({
   tap_watts: 6,
   environment_type: "restaurante"
 })
-// → 48 W de carga, 60 W com headroom, 1 zona, SPL ~76 dB @ ouvinte
-// → ABNT NBR 10152: dentro da faixa de paging (75 dB)
+// → 48 W de carga, 57,6 W de potência mínima (folga 20%), 1 zona, SPL ~90,8 dB @ ouvinte
+// → NBR 10152: acima do recomendado (paging 75 dB): dá para reduzir o tap
 
-recommend_amplifier({ total_wattage: 60 })
-// → PWM120 (utilização 50%, folga térmica saudável)
+recommend_amplifier({ total_wattage: 48 })   // soma dos taps, sem folga
+// → PWM120 (utilização 40%)
 ```
 
 ---
@@ -123,11 +124,11 @@ calculate_70v_system({
   tap_watts: 10,
   environment_type: "academia"
 })
-// → 120 W de carga, 150 W com headroom, 2 zonas recomendadas
-// → SPL ~82 dB (adequado para academia, NBR 10152 §5)
+// → 120 W de carga, 144 W de potência mínima (folga 20%), 2 zonas recomendadas
+// → SPL ~91,8 dB (acima do recomendado para academia)
 
-recommend_amplifier({ total_wattage: 150 })
-// → PWM250 (utilização 60%)
+recommend_amplifier({ total_wattage: 120 })
+// → PWM250 (utilização 48%)
 
 calculate_cable_loss({ distance_m: 80, gauge: "16", wattage: 120 })
 // → Perda 0.21 dB (~5%) — OK, dentro do aceitável
@@ -146,15 +147,15 @@ calculate_70v_system({
   tap_watts: 15,
   environment_type: "supermercado"
 })
-// → 900 W de carga, 1125 W com headroom, 10 zonas
-// → SPL ~80 dB (paging adequado para supermercado)
+// → 900 W de carga, 1080 W de potência mínima (folga 20%), 10 zonas
+// → SPL ~91,8 dB (acima do recomendado para supermercado)
 
-recommend_amplifier({ total_wattage: 1125, prefer_redundancy: true })
+recommend_amplifier({ total_wattage: 900, prefer_redundancy: true })
 // → Recomendação: PWM1250 (single)
-// → Alternativa redundância: 2× PWM500 (carga 450 W cada, falha = -3 dB)
+// → Alternativa redundância: 2× PWM1250 (carga 450 W cada, falha = -3 dB)
 
 calculate_cable_loss({ distance_m: 250, gauge: "14", wattage: 900 })
-// → Perda 0.42 dB (~9%) — OK, dentro do aceitável (<0.5 dB)
+// → Perda 2.42 dB (~43%): crítico — dividir a carga em mais linhas
 ```
 
 ---
@@ -206,7 +207,7 @@ Full datasheets: [ibsaudio.com.br/categorias.html](https://ibsaudio.com.br/categ
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `total_wattage` | number | yes | Carga total em W (já com headroom) |
+| `total_wattage` | number | yes | Soma dos taps em W, sem folga (a ferramenta aplica 20%) |
 | `prefer_redundancy` | boolean | no | Sugerir configuração A+B |
 
 ### `calculate_cable_loss`

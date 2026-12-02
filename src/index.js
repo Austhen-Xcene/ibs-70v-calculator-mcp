@@ -36,7 +36,7 @@ import {
 const server = new Server(
   {
     name: "ibs-70v-calculator-mcp",
-    version: "1.0.0",
+    version: "1.1.0",
   },
   {
     capabilities: {
@@ -54,7 +54,7 @@ const TOOLS = [
     name: "calculate_70v_system",
     description:
       "Calcula um sistema de sonorização 70V para sonorização ambiental (background music, paging, voice evacuation). " +
-      "Retorna potência total (com headroom 25%), densidade W/m², número recomendado de zonas, " +
+      "Retorna a soma dos taps, a potência mínima do amplificador (folga padrão de som ambiente de 20%: soma dos taps × 1,2), densidade W/m², número recomendado de zonas, " +
       "potência por alto-falante (tap), e nível sonoro estimado (SPL) com referência a ABNT NBR 10152:2017. " +
       "Use para dimensionar restaurantes, lojas, academias, escritórios, hospitais, escolas, igrejas.",
     inputSchema: {
@@ -107,7 +107,7 @@ const TOOLS = [
     name: "recommend_amplifier",
     description:
       "Recomenda um amplificador 70V da linha IBS Áudio com base na potência total do sistema. " +
-      "Aplica regra de headroom de 25% (carga max recomendada ≤ 80% da potência nominal) e retorna " +
+      "Informe a soma dos taps: a ferramenta aplica a folga padrão de som ambiente de 20% (potência mínima = soma dos taps × 1,2) e retorna " +
       "modelo sugerido (PWM250, PWM500, PWM1250, etc), justificativa e alternativas (single vs paralelo). " +
       "Use após calculate_70v_system.",
     inputSchema: {
@@ -116,7 +116,7 @@ const TOOLS = [
         total_wattage: {
           type: "number",
           description:
-            "Potência total do sistema em watts (soma dos taps de todos os alto-falantes, já incluindo headroom se aplicável).",
+            "Soma dos taps de todos os alto-falantes em watts, SEM folga (a ferramenta aplica os 20%).",
           minimum: 1,
           maximum: 100000,
         },

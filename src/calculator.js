@@ -5,7 +5,7 @@
  *   - 70V (USA) / 100V (IEC) constant-voltage distribution
  *   - ABNT NBR 10152:2017 — Acoustics: noise levels for acoustic comfort
  *   - AWG resistance @ 20°C (NIST / IEC 60228 copper)
- *   - Voice paging headroom: 25% (NEC Article 760)
+ *   - Folga padrão de som ambiente: 20% (potência mínima = soma dos taps × 1,2)
  */
 
 // ----------------------------------------------------------------------------
@@ -59,8 +59,8 @@ const IBS_AMPLIFIERS = [
   { model: "PWM4x500", power_w: 2000, channels: 4, zones: 4, notes: "Multi-zona grande — hotel, mall multi-loja" },
 ];
 
-const HEADROOM = 0.25;       // 25% reserva (regra NEC 760)
-const MAX_LOAD_RATIO = 0.80; // amplificador não deve exceder 80% nominal
+const HEADROOM = 0.20;       // folga padrão de som ambiente: potência mínima = soma dos taps × 1,2
+const MAX_LOAD_RATIO = 1 / (1 + HEADROOM); // carga máxima equivalente (~83,3% do nominal)
 const LINE_VOLTAGE = 70.7;   // 70V RMS nominal (peak 100V)
 
 // ----------------------------------------------------------------------------
@@ -70,6 +70,11 @@ const LINE_VOLTAGE = 70.7;   // 70V RMS nominal (peak 100V)
 function round(n, decimals = 2) {
   const f = Math.pow(10, decimals);
   return Math.round(n * f) / f;
+}
+
+/** Potência mínima do amplificador para uma soma de taps (arredonda ruído de ponto flutuante). */
+function withHeadroom(load_w) {
+  return round(load_w * (1 + HEADROOM), 6);
 }
 
 function dB(ratio) {
@@ -157,7 +162,8 @@ export function calculate70vSystem(area_m2, num_speakers, tap_watts, environment
         }
       : null,
     next_step:
-      `Use recommend_amplifier(total_wattage=${round(total_with_headroom_w, 2)}) para escolher o amplificador IBS.`,
+      `Use recommend_amplifier(total_wattage=${round(total_speaker_load_w, 2)}) para escolher o amplificador IBS. ` +
+      `Passe a soma dos taps: a folga de ${HEADROOM * 100}% é aplicada por ele.`,
   };
 
   return result;
@@ -172,9 +178,9 @@ export function recommendAmplifier(total_wattage, prefer_redundancy = false) {
     throw new Error("total_wattage must be > 0");
   }
 
-  const required_amp_power = total_wattage / MAX_LOAD_RATIO;
+  const required_amp_power = withHeadroom(total_wattage);
 
-  // Find smallest IBS amp that fits the load at ≤80% utilization
+  // Find smallest IBS amp with nominal power >= load + headroom
   const fits = IBS_AMPLIFIERS
     .filter((a) => a.power_w >= required_amp_power)
     .sort((a, b) => a.power_w - b.power_w);
@@ -199,7 +205,7 @@ export function recommendAmplifier(total_wattage, prefer_redundancy = false) {
   // Redundancy / paralelo: 2× amp menor cobrindo metade cada
   if (prefer_redundancy || total_wattage > 500) {
     const half_load = total_wattage / 2;
-    const required_half = half_load / MAX_LOAD_RATIO;
+    const required_half = withHeadroom(half_load);
     const half_fits = IBS_AMPLIFIERS
       .filter((a) => a.power_w >= required_half && a.channels === 1)
       .sort((a, b) => a.power_w - b.power_w);
@@ -243,9 +249,10 @@ export function recommendAmplifier(total_wattage, prefer_redundancy = false) {
       prefer_redundancy,
     },
     rule: {
-      max_load_ratio: MAX_LOAD_RATIO,
+      headroom_pct: HEADROOM * 100,
+      max_load_ratio: round(MAX_LOAD_RATIO, 3),
       required_amp_nominal_w: round(required_amp_power, 2),
-      reasoning: "Carga máxima recomendada = 80% da potência nominal (reserva térmica + dinâmica de programa musical/voz).",
+      reasoning: "Folga padrão de som ambiente: potência mínima do amplificador = soma dos taps × 1,2 (20% de folga).",
     },
     recommendation: alternatives[0],
     alternatives: alternatives.slice(1),
